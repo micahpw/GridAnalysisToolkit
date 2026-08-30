@@ -18,6 +18,10 @@ def __getattr__(name):
         from .reeds import ReEDsScenario
 
         return ReEDsScenario
+    elif name == "PrasScenario":
+        from .pras import PrasScenario
+
+        return PrasScenario
     elif name == "MultiScenario":
         from .multi import MultiScenario
 
@@ -38,6 +42,7 @@ __all__ = [
     "SiennaScenario",
     "PlexosScenario",
     "ReEDsScenario",
+    "PrasScenario",
     "MultiScenario",
     "BaseScenario",
     "FileScenario",

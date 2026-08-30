@@ -40,6 +40,8 @@ keywords = [
    "Sienna",
    "PowerSimulations.jl",
    "ReEDS™",
+   "PRAS",
+   "resource adequacy",
    "energy modeling",
 ]
 classifiers = [
@@ -67,6 +69,7 @@ packages = [
     "gat",
     "gat.backends",
     "gat.config",
+    "gat.pras",
     "gat.project_management",
     "gat.quickplots",
     "gat.scenariohandlers",
@@ -128,7 +131,7 @@ dev = [
    # issue #23: `pip install -e ".[dev,reports]"` never installing
    # plexos-duckdb meant the whole dual-backend PLEXOS suite silently
    # skipped or errored in CI and for every contributor, indefinitely).
-   "nlr-gat[sienna,plexos,reeds,plots]",
+   "nlr-gat[sienna,plexos,reeds,pras,plots]",
 ]
 doc = [
     "sphinx",
@@ -197,6 +200,14 @@ plexos-duckdb = [
 # self-documenting, and so it has somewhere to grow into.
 reeds = []
 
+# PRAS (Probabilistic Resource Adequacy Suite). Reads the JSON shortfall
+# export written by Julia PRAS (`PRASFiles.saveshortfall`); GAT does not
+# run Sequential Monte Carlo. h5py is only needed to read `.pras` system
+# model files via gat.pras.SystemModel.
+pras = [
+    "h5py",
+]
+
 # gat.quickplots (matplotlib-based plotting). Independent of source
 # format — needed by any handler's .plot property or the standalone
 # quickplots functions, not by data loading itself.
@@ -208,5 +219,5 @@ plots = [
 # Convenience bundle: everything above, for users who don't want to think
 # about which extras they need.
 all = [
-    "nlr-gat[sienna,plexos,reeds,plots,server,client,reports,interactive]",
+    "nlr-gat[sienna,plexos,reeds,pras,plots,server,client,reports,interactive]",
 ]

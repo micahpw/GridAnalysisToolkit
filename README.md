@@ -63,6 +63,7 @@ you actually need:
 | `sienna` | `SiennaScenario` | h5py, polars, geopandas |
 | `plexos` | `PlexosScenario` (both backends, for now — see the H5PLEXOS.jl deprecation notice above) | h5py, duckdb, plexos2duckdb |
 | `reeds` | `ReEDsScenario` | *(base deps only)* |
+| `pras` | `PrasScenario` (reads PRAS `pras_results.json` shortfall exports) | h5py |
 | `plots` | `gat.quickplots` / the `.plot` property on any scenario | matplotlib (+ PySide6 on macOS) |
 | `server` | `gat.server` (the data server) | fastapi, uvicorn, duckdb, pyarrow |
 | `client` | `gat.client` (remote scenario access) | httpx, pyarrow |
@@ -97,6 +98,7 @@ Highest-traffic doc pages (also readable directly in the repo):
 - [Quickstart: scenarios and palettes](docs/source/scenario_quickstart.md)
 - [Python API: `gat.load(...)`](docs/source/python_api_load.md)
 - [Sienna scaling and raw dataset access](docs/source/sienna_scaling.md)
+- [PRAS resource adequacy (`.pras` files)](docs/source/pras.md)
 - [Custom plots and the reporting framework](docs/source/extending_plots.md)
 - [v1 architecture & migration pattern](docs/source/architecture/v1_migration_pattern.md)
 - [Legacy scenario handler deprecation](docs/source/legacy_handler_deprecation.md)
