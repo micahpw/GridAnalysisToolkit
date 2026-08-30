@@ -2,8 +2,9 @@
 
 > A format-agnostic Python API for reading Production Cost Model (PCM)
 > and Capacity Expansion Model (CEM) simulation outputs — Sienna
-> (PowerSimulations.jl), PLEXOS, and ReEDS™ today — into pandas
-> DataFrames, without needing to know each format's native file layout.
+> (PowerSimulations.jl), PLEXOS, and ReEDS™ today — plus a resource-
+> adequacy engine for PRAS `.pras` files — into pandas DataFrames,
+> without needing to know each format's native file layout.
 > Distributed on PyPI as `nlr-gat` (import as `gat`); source at
 > https://github.com/NatLabRockies/GridAnalysisToolkit.
 
@@ -15,13 +16,14 @@ dependencies (h5py, duckdb, geopandas, polars) that format needs, e.g.
 
 ## Getting started
 
-- [Installation and extras table](https://github.com/NatLabRockies/GridAnalysisToolkit#installation): which `pip install "nlr-gat[...]"` extra to use for Sienna, PLEXOS, ReEDS, plotting, server/client, or all of the above
+- [Installation and extras table](https://github.com/NatLabRockies/GridAnalysisToolkit#installation): which `pip install "nlr-gat[...]"` extra to use for Sienna, PLEXOS, ReEDS, PRAS, plotting, server/client, or all of the above
 - [Quickstart: scenarios and palettes](scenario_quickstart.html): load a scenario and pull your first dispatch/capacity results
 - [Python API: gat.load(...)](python_api_load.html): the top-level entry point for constructing a scenario from a path
 
 ## Format-specific guides
 
 - [Sienna scaling and raw dataset access](sienna_scaling.html): base-power scaling rules and how to reach unscaled h5 datasets directly
+- [PRAS resource adequacy](pras.html): load a `.pras` SystemModel and run Sequential Monte Carlo (`PrasScenario.assess`, LOLE / EUE / shortfall)
 - [Legacy scenario handler deprecation](legacy_handler_deprecation.html): what changed, what's deprecated (H5PLEXOS.jl `.h5` support, removed in v0.2.0), and migration paths
 
 ## Extending GAT

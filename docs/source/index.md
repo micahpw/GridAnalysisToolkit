@@ -22,6 +22,7 @@ the (often large, native-code) dependencies you actually need:
 | `sienna` | `SiennaScenario` | h5py, polars, geopandas |
 | `plexos` | `PlexosScenario` (both backends, for now — H5PLEXOS.jl `.h5` support ends in v0.2.0) | h5py, duckdb, plexos2duckdb |
 | `reeds` | `ReEDsScenario` | *(base deps only)* |
+| `pras` | `PrasScenario` (resource adequacy) | h5py |
 | `plots` | `gat.quickplots` / the `.plot` property on any scenario | matplotlib (+ PySide6 on macOS) |
 | `server` | `gat.server` | fastapi, uvicorn, duckdb, pyarrow |
 | `client` | `gat.client` | httpx, pyarrow |
@@ -132,6 +133,13 @@ Scenario Objects are designed to give you a holistic view of Production Cost Mod
 .. autosummary::
    :nosignatures:
 
+   ~gat.scenariohandlers.pras
+```
+
+```{eval-rst}
+.. autosummary::
+   :nosignatures:
+
    ~gat.scenariohandlers.multi
 ```
 
@@ -150,6 +158,7 @@ api/ScenarioObjects/BaseScenario.md
 api/ScenarioObjects/SiennaScenario.md
 api/ScenarioObjects/Plexos.md
 api/ScenarioObjects/ReEDS.md
+api/ScenarioObjects/Pras.md
 api/ScenarioObjects/MultiScenario.md
 
 
@@ -168,6 +177,7 @@ It is often the case that Power System simulations are run in parallel across mu
 
 api/Parsers/Sienna.md
 api/Parsers/Plexos.md
+api/Parsers/PRAS.md
 ```
 
 ```{eval-rst}
@@ -295,6 +305,7 @@ scenario, palette, project = gat.load(verbose=False)
 
 python_api_load.md
 sienna_scaling.md
+pras.md
 ```
 
 # Architecture
