@@ -1,135 +1,239 @@
-"""Resource-adequacy result containers and metric helpers."""
+"""Load PRAS shortfall exports produced by ``PRASFiles.saveshortfall``.
+
+PRAS.jl writes a ``pras_results.json`` (see NatLabRockies/PRAS
+``PRASFiles.jl/src/Results/write.jl``). This module reads that JSON and
+exposes LOLE / EUE / NEUE / shortfall as pandas objects. It does not run
+Sequential Monte Carlo.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional, Sequence, Union
+import json
+import os
+from dataclasses import dataclass
+from typing import Any, Optional, Sequence, Union
 
-import numpy as np
 import pandas as pd
 
-if TYPE_CHECKING:
-    from .system import SystemModel
-
-EPS = 1e-9
 GroupBy = Union[str, Sequence[str], None]
 
 
-@dataclass
-class ShortfallResult:
-    """Per-sample, per-timestep, per-region unserved power (MW)."""
+def _as_metric(value: Any) -> tuple[float, float]:
+    if isinstance(value, dict):
+        return float(value.get("mean", 0.0)), float(value.get("stderror", 0.0) or 0.0)
+    return float(value), 0.0
 
-    data: np.ndarray  # (samples, timesteps, regions)
-    region_names: list[str]
+
+def _parse_timestamps(values: Sequence[Any]) -> pd.DatetimeIndex:
+    if not values:
+        return pd.DatetimeIndex([])
+    return pd.to_datetime(list(values), utc=True, errors="coerce")
+
+
+@dataclass
+class Metric:
+    """Point estimate and sampling standard error from PRAS."""
+
+    mean: float
+    stderror: float = 0.0
+
+    def __float__(self) -> float:
+        return float(self.mean)
+
+
+@dataclass
+class RegionResult:
+    name: str
+    eue: Metric
+    lole: Metric
+    neue: Metric
+    load: list[float]
+    peak_load: float
+    capacity: dict[str, list[float]]
+    shortfall_mean: list[float]
+    shortfall_timestamps: pd.DatetimeIndex
+
+
+@dataclass
+class ShortfallExport:
+    """System-level shortfall export from ``pras_results.json``."""
+
+    num_samples: int
     timestamps: pd.DatetimeIndex
-    timestep_hours: float
-    samples: int
-    seed: int
+    eue: Metric
+    lole: Metric
+    neue: Metric
+    regions: list[RegionResult]
+    timestep_unit: str = "h"
+    timestep_length: int = 1
+    power_unit: str = "MW"
+    energy_unit: str = "MWh"
+    attributes: dict[str, str] | None = None
+    path: str | None = None
 
     @property
-    def shape(self):
-        return self.data.shape
+    def region_names(self) -> list[str]:
+        return [r.name for r in self.regions]
 
-    def to_frame(self) -> pd.DataFrame:
-        """Mean shortfall (MW) indexed by timestamp, columns = regions."""
-        mean = self.data.mean(axis=0)
-        return pd.DataFrame(mean, index=self.timestamps, columns=self.region_names)
+    def region(self, name: str) -> RegionResult:
+        for r in self.regions:
+            if r.name == name:
+                return r
+        raise KeyError(f"unknown region {name!r}; have {self.region_names}")
 
-    def lole(self, region: Optional[str] = None) -> float:
-        """Expected hours with unserved energy, system-wide or per region."""
-        dt = self.timestep_hours
-        if region is None:
-            sys_sf = self.data.sum(axis=2)
-            return float((sys_sf > EPS).mean(axis=0).sum() * dt)
-        idx = self.region_names.index(region)
-        return float((self.data[:, :, idx] > EPS).mean(axis=0).sum() * dt)
+    def lole_value(self, region: Optional[str] = None) -> float:
+        return float(self.region(region).lole if region else self.lole)
 
-    def eue(self, region: Optional[str] = None) -> float:
-        """Expected unserved energy (MWh), system-wide or per region."""
-        dt = self.timestep_hours
-        if region is None:
-            return float(self.data.sum(axis=2).mean(axis=0).sum() * dt)
-        idx = self.region_names.index(region)
-        return float(self.data[:, :, idx].mean(axis=0).sum() * dt)
+    def eue_value(self, region: Optional[str] = None) -> float:
+        return float(self.region(region).eue if region else self.eue)
 
-    def lolp(self) -> float:
-        """Fraction of samples with at least one shortfall period."""
-        sys_sf = self.data.sum(axis=2)
-        return float((sys_sf > EPS).any(axis=1).mean())
-
-
-@dataclass
-class AssessResult:
-    """Bundle of traces produced by :func:`sequential_monte_carlo`."""
-
-    system: "SystemModel"
-    samples: int
-    seed: int
-    shortfall: np.ndarray
-    flow: Optional[np.ndarray] = None
-    storage_energy: Optional[np.ndarray] = None
-    _shortfall_result: Optional[ShortfallResult] = field(default=None, repr=False)
-
-    @property
-    def shortfall_result(self) -> ShortfallResult:
-        if self._shortfall_result is None:
-            self._shortfall_result = ShortfallResult(
-                data=self.shortfall,
-                region_names=list(self.system.region_names),
-                timestamps=self.system.timestamps,
-                timestep_hours=self.system.timestep_hours,
-                samples=self.samples,
-                seed=self.seed,
-            )
-        return self._shortfall_result
-
-    def lole(self, region: Optional[str] = None) -> float:
-        return self.shortfall_result.lole(region)
-
-    def eue(self, region: Optional[str] = None) -> float:
-        return self.shortfall_result.eue(region)
-
-    def lolp(self) -> float:
-        return self.shortfall_result.lolp()
+    def neue_value(self, region: Optional[str] = None) -> float:
+        return float(self.region(region).neue if region else self.neue)
 
     def shortfall_frame(self, group_by: GroupBy = None) -> pd.DataFrame:
-        return _group_shortfall(self, group_by)
+        keys = _normalize_group_by(group_by)
+        ts = self.timestamps
+        if not keys:
+            sys_sf = None
+            for r in self.regions:
+                series = pd.Series(r.shortfall_mean, index=ts[: len(r.shortfall_mean)])
+                sys_sf = (
+                    series if sys_sf is None else sys_sf.add(series, fill_value=0.0)
+                )
+            if sys_sf is None:
+                return pd.DataFrame(columns=["shortfall_mean"])
+            return pd.DataFrame({"shortfall_mean": sys_sf})
+        if keys == ["region"]:
+            rows = [
+                {
+                    "region": r.name,
+                    "eue": r.eue.mean,
+                    "eue_stderror": r.eue.stderror,
+                    "lole": r.lole.mean,
+                    "lole_stderror": r.lole.stderror,
+                    "neue": r.neue.mean,
+                    "peak_load": r.peak_load,
+                }
+                for r in self.regions
+            ]
+            return pd.DataFrame(rows).set_index("region")
+        if "region" in keys and ("timestep" in keys or "time" in keys):
+            records = []
+            for r in self.regions:
+                index = ts[: len(r.shortfall_mean)]
+                for t, val in zip(index, r.shortfall_mean):
+                    records.append(
+                        {"timestamp": t, "region": r.name, "shortfall_mean": val}
+                    )
+            return pd.DataFrame(records)
+        # timestep columns by region
+        data = {}
+        for r in self.regions:
+            data[r.name] = pd.Series(
+                r.shortfall_mean, index=ts[: len(r.shortfall_mean)]
+            )
+        return pd.DataFrame(data)
 
     def query(self, metric: str, group_by: GroupBy = None) -> pd.DataFrame:
         metric = metric.lower()
-        if metric in {"shortfall", "eue", "lole"}:
-            return _group_shortfall(self, group_by, metric=metric)
-        if metric == "flow":
-            if self.flow is None:
-                raise ValueError(
-                    "flow was not collected; re-run assess(results=('flow',))"
-                )
-            return _group_flow(self, group_by)
-        if metric in {"storage_energy", "storage", "soc"}:
-            if self.storage_energy is None:
-                raise ValueError(
-                    "storage_energy was not collected; "
-                    "re-run assess(results=('storage_energy',))"
-                )
-            return _group_storage(self, group_by)
+        if metric in {"shortfall", "eue", "lole", "neue"}:
+            if metric != "shortfall" and _normalize_group_by(group_by) == ["region"]:
+                return self.shortfall_frame(group_by=group_by)
+            if metric == "shortfall":
+                return self.shortfall_frame(group_by=group_by)
+            frame = self.shortfall_frame(group_by="region")
+            col = {"eue": "eue", "lole": "lole", "neue": "neue"}[metric]
+            return (
+                frame[[col, f"{col}_stderror"]]
+                if f"{col}_stderror" in frame
+                else frame[[col]]
+            )
         raise ValueError(
-            f"unknown metric {metric!r}; expected shortfall, eue, lole, "
-            "flow, or storage_energy"
+            f"unknown metric {metric!r}; expected shortfall, eue, lole, or neue"
         )
 
-    def as_tuple(self, names: Sequence[str]) -> tuple:
-        out = []
-        for name in names:
-            key = str(name).lower()
-            if key == "shortfall":
-                out.append(self.shortfall_result)
-            elif key == "flow":
-                out.append(self.flow)
-            elif key in {"storage_energy", "storage"}:
-                out.append(self.storage_energy)
-            else:
-                raise ValueError(f"unknown result name {name!r}")
-        return tuple(out)
+
+def load_shortfall(path: Union[str, os.PathLike]) -> ShortfallExport:
+    """Load a ``pras_results.json`` file or a ``saveshortfall`` directory."""
+    path = os.path.expanduser(str(path))
+    json_path = _resolve_results_json(path)
+    with open(json_path, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    if not isinstance(raw, dict) or "eue" not in raw or "lole" not in raw:
+        raise ValueError(
+            f"{json_path} is not a PRAS shortfall export "
+            "(expected pras_results.json from PRASFiles.saveshortfall)"
+        )
+    params = raw.get("type_params") or {}
+    timestamps = _parse_timestamps(raw.get("timestamps") or [])
+    regions = []
+    for row in raw.get("region_results") or []:
+        eue_m, eue_se = _as_metric(row.get("eue", {}))
+        lole_m, lole_se = _as_metric(row.get("lole", {}))
+        neue_m, neue_se = _as_metric(row.get("neue", {}))
+        regions.append(
+            RegionResult(
+                name=str(row.get("name", "")),
+                eue=Metric(eue_m, eue_se),
+                lole=Metric(lole_m, lole_se),
+                neue=Metric(neue_m, neue_se),
+                load=[float(x) for x in (row.get("load") or [])],
+                peak_load=float(row.get("peak_load") or 0.0),
+                capacity={
+                    str(k): [float(v) for v in (vals or [])]
+                    for k, vals in (row.get("capacity") or {}).items()
+                },
+                shortfall_mean=[float(x) for x in (row.get("shortfall_mean") or [])],
+                shortfall_timestamps=_parse_timestamps(
+                    row.get("shortfall_timestamps") or []
+                ),
+            )
+        )
+    eue_m, eue_se = _as_metric(raw.get("eue", {}))
+    lole_m, lole_se = _as_metric(raw.get("lole", {}))
+    neue_m, neue_se = _as_metric(raw.get("neue", {}))
+    attrs = raw.get("sys_attributes") or {}
+    return ShortfallExport(
+        num_samples=int(raw.get("num_samples") or 0),
+        timestamps=timestamps,
+        eue=Metric(eue_m, eue_se),
+        lole=Metric(lole_m, lole_se),
+        neue=Metric(neue_m, neue_se),
+        regions=regions,
+        timestep_unit=str(params.get("T") or "h"),
+        timestep_length=int(params.get("L") or 1),
+        power_unit=str(params.get("P") or "MW"),
+        energy_unit=str(params.get("E") or "MWh"),
+        attributes={str(k): str(v) for k, v in attrs.items()} if attrs else {},
+        path=json_path,
+    )
+
+
+def _resolve_results_json(path: str) -> str:
+    if os.path.isdir(path):
+        candidate = os.path.join(path, "pras_results.json")
+        if os.path.isfile(candidate):
+            return candidate
+        jsons = [
+            os.path.join(path, name)
+            for name in sorted(os.listdir(path))
+            if name.endswith(".json")
+        ]
+        if len(jsons) == 1:
+            return jsons[0]
+        nested = []
+        for root, _dirs, files in os.walk(path):
+            if "pras_results.json" in files:
+                nested.append(os.path.join(root, "pras_results.json"))
+        if len(nested) == 1:
+            return nested[0]
+        raise FileNotFoundError(
+            f"no pras_results.json under {path}; pass the file written by "
+            "PRASFiles.saveshortfall"
+        )
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    return path
 
 
 def _normalize_group_by(group_by: GroupBy) -> list[str]:
@@ -143,117 +247,15 @@ def _normalize_group_by(group_by: GroupBy) -> list[str]:
         "gen_area": "region",
         "area": "region",
         "regions": "region",
-        "month": "month",
+        "region": "region",
         "timestep": "timestep",
         "time": "timestep",
-        "region": "region",
+        "month": "month",
     }
     out = []
     for k in keys:
         mapped = alias.get(k.lower())
         if mapped is None:
-            raise ValueError(
-                f"unknown group_by key {k!r}; expected region, timestep, or month"
-            )
+            raise ValueError(f"unknown group_by key {k!r}; expected region or timestep")
         out.append(mapped)
     return out
-
-
-def _group_shortfall(
-    result: AssessResult, group_by: GroupBy, metric: str = "shortfall"
-) -> pd.DataFrame:
-    keys = _normalize_group_by(group_by)
-    sf = result.shortfall  # (S, T, R)
-    dt = result.system.timestep_hours
-    regions = list(result.system.region_names)
-    ts = result.system.timestamps
-    mean_mw = sf.mean(axis=0)  # (T, R)
-    eue_mwh = mean_mw * dt
-    lole_step = (sf > EPS).mean(axis=0) * dt  # (T, R)
-
-    if not keys:
-        sys_mw = mean_mw.sum(axis=1)
-        return pd.DataFrame(
-            {
-                "shortfall_mw": sys_mw,
-                "eue_mwh": sys_mw * dt,
-                "lole_hours": (sf.sum(axis=2) > EPS).mean(axis=0) * dt,
-            },
-            index=ts,
-        )
-
-    n_t, n_r = mean_mw.shape
-    months = ts.month if "month" in keys else None
-    if keys == ["region"]:
-        rows = []
-        for r, name in enumerate(regions):
-            rows.append(
-                {
-                    "region": name,
-                    "shortfall_mw": float(mean_mw[:, r].mean()),
-                    "eue_mwh": float(eue_mwh[:, r].sum()),
-                    "lole_hours": float(lole_step[:, r].sum()),
-                }
-            )
-        return pd.DataFrame(rows).set_index("region")
-    if keys == ["month"]:
-        df = pd.DataFrame(
-            {
-                "month": months,
-                "shortfall_mw": mean_mw.sum(axis=1),
-                "eue_mwh": eue_mwh.sum(axis=1),
-                "lole_hours": (sf.sum(axis=2) > EPS).mean(axis=0) * dt,
-            }
-        )
-        return df.groupby("month", sort=True).sum(numeric_only=True)
-    if "region" in keys and "timestep" in keys:
-        records = []
-        for t in range(n_t):
-            for r, name in enumerate(regions):
-                records.append(
-                    {
-                        "timestamp": ts[t],
-                        "region": name,
-                        "shortfall_mw": float(mean_mw[t, r]),
-                        "eue_mwh": float(eue_mwh[t, r]),
-                        "lole_hours": float(lole_step[t, r]),
-                    }
-                )
-        return pd.DataFrame(records)
-    if "region" in keys and "month" in keys:
-        records = []
-        for r, name in enumerate(regions):
-            tmp = pd.DataFrame(
-                {
-                    "month": months,
-                    "shortfall_mw": mean_mw[:, r],
-                    "eue_mwh": eue_mwh[:, r],
-                    "lole_hours": lole_step[:, r],
-                }
-            )
-            grouped = tmp.groupby("month", sort=True).sum(numeric_only=True)
-            grouped["region"] = name
-            records.append(grouped.reset_index())
-        return pd.concat(records, ignore_index=True)
-
-    # default: timestep index, regional columns of the requested metric
-    col = {"shortfall": mean_mw, "eue": eue_mwh, "lole": lole_step}[
-        metric if metric in {"shortfall", "eue", "lole"} else "shortfall"
-    ]
-    return pd.DataFrame(col, index=ts, columns=regions)
-
-
-def _group_flow(result: AssessResult, group_by: GroupBy) -> pd.DataFrame:
-    flow = result.flow.mean(axis=0)  # (T, I)
-    names = [
-        f"{result.system.region_names[int(a)]}->{result.system.region_names[int(b)]}"
-        for a, b in zip(result.system.interface_from, result.system.interface_to)
-    ]
-    return pd.DataFrame(flow, index=result.system.timestamps, columns=names)
-
-
-def _group_storage(result: AssessResult, group_by: GroupBy) -> pd.DataFrame:
-    soc = result.storage_energy.mean(axis=0)
-    return pd.DataFrame(
-        soc, index=result.system.timestamps, columns=list(result.system.stor_names)
-    )

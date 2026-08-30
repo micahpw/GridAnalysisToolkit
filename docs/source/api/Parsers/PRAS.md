@@ -1,17 +1,14 @@
 # PRAS
 
-PRAS stores a `SystemModel` in a single HDF5 file, conventionally given
-a `.pras` extension. GAT reads and writes that layout from
-`gat.pras.SystemModel` and runs a pure-Python Sequential Monte Carlo
-through `PrasScenario.assess`.
+PRAS writes two kinds of files:
 
-On-disk arrays are timestep-major (C-order `(n_timesteps, n_entities)`);
-GAT keeps them entity-major in memory. See the
-[PRAS SystemModel HDF5 spec](https://github.com/NatLabRockies/PRAS/blob/main/docs/src/SystemModel_HDF5_spec.md)
-for the group / dataset contract.
+- **`.pras`** — HDF5 *system model* (inputs: regions, generators, storage,
+  interfaces). Optional; `gat.pras.SystemModel.from_pras` reads it.
+- **`pras_results.json`** — shortfall *results* from
+  `PRASFiles.saveshortfall`. This is what `PrasScenario` loads.
 
 ```{eval-rst}
-.. automodule:: gat.pras.system
+.. automodule:: gat.pras.results
     :members:
     :noindex:
 

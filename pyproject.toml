@@ -200,9 +200,10 @@ plexos-duckdb = [
 # self-documenting, and so it has somewhere to grow into.
 reeds = []
 
-# PRAS (Probabilistic Resource Adequacy Suite) `.pras` HDF5 system models.
-# Sequential Monte Carlo itself is pure Python (numpy); h5py is only
-# required to read/write `.pras` files.
+# PRAS (Probabilistic Resource Adequacy Suite). Reads the JSON shortfall
+# export written by Julia PRAS (`PRASFiles.saveshortfall`); GAT does not
+# run Sequential Monte Carlo. h5py is only needed to read `.pras` system
+# model files via gat.pras.SystemModel.
 pras = [
     "h5py",
 ]

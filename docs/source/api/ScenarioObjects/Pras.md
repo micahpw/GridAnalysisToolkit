@@ -1,9 +1,8 @@
 ## PRAS
 
-`PrasScenario` is GAT's resource-adequacy engine for
-[PRAS](https://github.com/NatLabRockies/PRAS) `.pras` HDF5 system models.
-It does not inherit `BaseScenario` — LOLE / EUE / shortfall are a
-different domain from PCM dispatch.
+`PrasScenario` reads the JSON shortfall export written by
+[PRAS](https://github.com/NatLabRockies/PRAS) (`PRASFiles.saveshortfall`).
+It does not inherit `BaseScenario` and it does not run the assessment.
 
 ```{eval-rst}
 .. automodule:: gat.scenariohandlers.pras

@@ -23,7 +23,7 @@ dependencies (h5py, duckdb, geopandas, polars) that format needs, e.g.
 ## Format-specific guides
 
 - [Sienna scaling and raw dataset access](sienna_scaling.html): base-power scaling rules and how to reach unscaled h5 datasets directly
-- [PRAS resource adequacy](pras.html): load a `.pras` SystemModel and run Sequential Monte Carlo (`PrasScenario.assess`, LOLE / EUE / shortfall)
+- [PRAS resource adequacy](pras.html): load `pras_results.json` from `PRASFiles.saveshortfall` (`PrasScenario.lole` / `eue` / `shortfall`). GAT does not run PRAS.
 - [Legacy scenario handler deprecation](legacy_handler_deprecation.html): what changed, what's deprecated (H5PLEXOS.jl `.h5` support, removed in v0.2.0), and migration paths
 
 ## Extending GAT

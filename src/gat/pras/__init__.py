@@ -1,25 +1,25 @@
-"""Pure-Python PRAS Sequential Monte Carlo and ``.pras`` HDF5 I/O.
+"""PRAS result loading for GAT.
 
-This is not a Julia wrapper. ``SystemModel`` reads and writes the PRAS
-``.pras`` HDF5 layout (see NatLabRockies/PRAS
-``docs/src/SystemModel_HDF5_spec.md``). ``sequential_monte_carlo`` is a
-faithful-enough two-state Markov + greedy transfer + time-to-go storage
-engine for GAT tests and Python workflows. Results are not bit-identical
-to PRAS.jl (different RNG, greedy transfer vs min-cost flow).
+Reads ``pras_results.json`` written by Julia PRAS
+(``PRASFiles.saveshortfall``). Does not run Sequential Monte Carlo and
+does not call Julia.
+
+``SystemModel`` can still load a ``.pras`` *system* file (the input
+model), which is independent of running an assessment.
 """
 
-from .results import AssessResult, ShortfallResult
-from .simulate import sequential_monte_carlo
+from .results import Metric, RegionResult, ShortfallExport, load_shortfall
 from .system import Generator, Interface, Line, Region, Storage, SystemModel
 
 __all__ = [
-    "AssessResult",
     "Generator",
     "Interface",
     "Line",
+    "Metric",
     "Region",
-    "ShortfallResult",
+    "RegionResult",
+    "ShortfallExport",
     "Storage",
     "SystemModel",
-    "sequential_monte_carlo",
+    "load_shortfall",
 ]

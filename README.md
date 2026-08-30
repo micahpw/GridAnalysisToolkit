@@ -63,7 +63,7 @@ you actually need:
 | `sienna` | `SiennaScenario` | h5py, polars, geopandas |
 | `plexos` | `PlexosScenario` (both backends, for now — see the H5PLEXOS.jl deprecation notice above) | h5py, duckdb, plexos2duckdb |
 | `reeds` | `ReEDsScenario` | *(base deps only)* |
-| `pras` | `PrasScenario` (resource adequacy, Sequential Monte Carlo) | h5py |
+| `pras` | `PrasScenario` (reads PRAS `pras_results.json` shortfall exports) | h5py |
 | `plots` | `gat.quickplots` / the `.plot` property on any scenario | matplotlib (+ PySide6 on macOS) |
 | `server` | `gat.server` (the data server) | fastapi, uvicorn, duckdb, pyarrow |
 | `client` | `gat.client` (remote scenario access) | httpx, pyarrow |

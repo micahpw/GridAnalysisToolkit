@@ -1,20 +1,21 @@
 # PRAS resource adequacy
 
-GAT can load a [PRAS](https://github.com/NatLabRockies/PRAS) `.pras`
-system and run Sequential Monte Carlo without Julia. The engine lives in
-`gat.pras`; the user-facing handler is `PrasScenario`.
+GAT reads [PRAS](https://github.com/NatLabRockies/PRAS) **results**. It
+does not run Sequential Monte Carlo and it does not call Julia.
 
-This is a Python reimplementation of the Sequential Monte Carlo
-specification (two-state Markov outages, greedy multi-region transfer,
-time-to-go storage dispatch). Results are **not** bit-identical to
-PRAS.jl — the RNG is `numpy.random.PCG64`, and transfer is a greedy
-pipe-and-bubble pass rather than MinCostFlows.jl. Use PRAS.jl when you
-need the reference implementation; use `PrasScenario` when you want
-resource-adequacy metrics in a Python / GAT workflow and CI.
+Run the assessment in PRAS.jl, export with `PRASFiles.saveshortfall`,
+then load the JSON in GAT — the same split as Sienna (PowerSimulations.jl
+writes the h5, GAT reads it).
 
-Interactive visualization is intentionally not in GAT. Plot helpers
-(`scenario.plot.lole()`, `.eue()`, `.shortfall()`) return matplotlib
-axes for notebooks. The Meridian UI owns the workbench.
+```julia
+using PRAS
+
+sys = SystemModel("rts_gmlc.pras")
+shortfall, = assess(sys, SequentialMonteCarlo(samples=1000, seed=1), Shortfall())
+PRASFiles.saveshortfall(shortfall, sys, "exports/")
+```
+
+That writes `exports/<timestamp>/pras_results.json`.
 
 ## Install
 
@@ -22,67 +23,46 @@ axes for notebooks. The Meridian UI owns the workbench.
 pip install "nlr-gat[pras]"
 ```
 
-Add `plots` if you want the matplotlib helpers:
+Add `plots` for the matplotlib helpers:
 
 ```bash
 pip install "nlr-gat[pras,plots]"
 ```
 
-## Assess a system
+## Load results
 
 ```python
 from gat.scenariohandlers import PrasScenario
 
-scenario = PrasScenario("example_data/pras/rts_gmlc.pras")
-shortfall, flow = scenario.assess(
-    samples=100,
-    seed=1,
-    results=("shortfall", "flow", "storage_energy"),
-)
+scenario = PrasScenario("exports/30-Aug-26-12-0-0/pras_results.json")
+# or the directory that contains pras_results.json:
+scenario = PrasScenario("exports/30-Aug-26-12-0-0")
 
-print(scenario.lole())  # hours / horizon
-print(scenario.eue())   # MWh / horizon
+print(scenario.lole())          # hours / horizon
+print(scenario.eue())           # MWh / horizon
+print(scenario.neue())
+print(scenario.lole("Region A"))
 print(scenario.shortfall(group_by="region"))
 print(scenario.query("shortfall", group_by=["gen_area"]))
-```
-
-`assess` always retains shortfall internally, so `lole()` / `eue()` /
-`shortfall()` / `query()` work after a run even if you only unpacked
-`flow`.
-
-In-memory systems (no HDF5) are supported for tests and synthetic
-studies:
-
-```python
-from gat.pras import Generator, Region, SystemModel
-from gat.scenariohandlers import PrasScenario
-
-sys = SystemModel.build(
-    regions=[Region("Island", load=80.0)],
-    generators=[Generator("G1", "Island", capacity=100.0)],
-    n_timesteps=24,
-)
-scenario = PrasScenario(system=sys)
-scenario.assess(samples=10, seed=1)
 ```
 
 ## Metrics
 
 | Method | Meaning |
 |---|---|
-| `lole()` / `lole(region)` | Expected hours with unserved energy |
+| `lole()` / `lole(region)` | Loss of load expectation (hours) |
 | `eue()` / `eue(region)` | Expected unserved energy (MWh) |
-| `lolp()` | Fraction of samples with at least one shortfall period |
-| `shortfall(group_by=...)` | Mean shortfall DataFrame (`region`, `month`, `timestep`, or a list) |
-| `query(metric, group_by=...)` | Same grouping for `shortfall`, `eue`, `lole`, `flow`, `storage_energy` |
+| `neue()` / `neue(region)` | Normalized EUE |
+| `shortfall(group_by=...)` | Mean shortfall DataFrame (`region`, `timestep`, or both) |
+| `query(metric, group_by=...)` | Same grouping for `shortfall`, `eue`, `lole`, `neue` |
 
-`group_by="gen_area"` is accepted as an alias for `region`.
+`group_by="gen_area"` is accepted as an alias for `region`. Standard
+errors from the export are included on regional frames as `*_stderror`.
 
-## Comparing with Sienna
+The `.pras` HDF5 file is the **system model** (inputs), not the
+assessment results. `gat.pras.SystemModel.from_pras` can still read it
+if you need load/capacity metadata; `PrasScenario` itself only accepts
+the JSON export.
 
-`PrasScenario` is resource adequacy; `SiennaScenario` is production-cost
-dispatch. They do not share a `BaseScenario` metric surface, so
-`MultiScenario` will not align LOLE against generation mix. Compare them
-on an equivalent system (for example RTS-GMLC) by loading the Sienna PCM
-and the PRAS `.pras` separately and joining the summaries yourself —
-LOLE/EUE from PRAS, curtailment/cost from Sienna.
+Interactive visualization stays in Meridian. `scenario.plot.lole()`,
+`.eue()`, `.shortfall()` return matplotlib axes for notebooks.
